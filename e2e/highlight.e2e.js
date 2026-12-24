@@ -3,7 +3,7 @@ import {installFakeClock} from "./fake-clock.js";
 
 const Program = '10 P."HELLO":F.I=1TO9:P.I:N.';
 
-const link = program => `/#${encodeURIComponent(JSON.stringify({v: 1, program}))}`;
+const link = program => `/?engine=jsbeeb#${encodeURIComponent(JSON.stringify({v: 1, program}))}`;
 
 const line = (page, text) => page.locator(".monaco-editor .view-line").filter({hasText: text});
 

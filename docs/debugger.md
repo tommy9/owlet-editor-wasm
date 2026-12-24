@@ -1,5 +1,15 @@
 # Debug: watching BASIC run
 
+**BeebJIT WASM mode (milestone 23):** The Debug panel samples the live
+BASIC workspace every 100 ms without changing the selected WASM JIT
+speed. Variables, routine names, sampled statement positions, keyboard
+and some MOS waits, reported error lines and numeric VDU positions are
+available. It cannot record transient writes, handled errors, exact
+error statements or display beam/raster overlays. Resident integers
+are shown when a non-default value has been observed. The detailed
+tracing behaviour and screenshots below refer to the explicit
+`?engine=jsbeeb` reference mode.
+
 Owlet's Debug panel in full: what each status means, how the errors that `ON ERROR` handlers took are listed, and how
 Debug works them out from the emulated machine; the Show VDU positions box, which marks the VDU driver's cursors and
 windows on the screen; and the Save memory dialog, which copies bytes from the machine.

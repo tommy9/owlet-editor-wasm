@@ -2,7 +2,7 @@ import {expect, test} from "@playwright/test";
 import {tabStops as findTabStops} from "../src/wrap-tab.js";
 
 const Program = ['10 PRINT "A&B"', "20 GOTO 40", '40 PRINT "X Y"'].join("\n");
-const link = program => `/#${encodeURIComponent(JSON.stringify({v: 1, program}))}`;
+const link = program => `/?engine=jsbeeb#${encodeURIComponent(JSON.stringify({v: 1, program}))}`;
 
 // Real key presses, a little apart, as a person types them.
 const KeyDelay = 30;

@@ -1,10 +1,10 @@
 {
   "name": "owlet-editor",
   "version": "0.0.1",
-  "description": "Web-based IDE for the BBC Micro",
-  "homepage": "https://github.com/mattgodbolt/owlet-editor#readme",
+  "description": "BBC BASIC editor with local BeebJIT WebAssembly execution",
+  "homepage": "https://tommy9.github.io/owlet-editor-wasm/",
   "bugs": {
-    "url": "https://github.com/mattgodbolt/owlet-editor/issues"
+    "url": "https://github.com/tommy9/owlet-editor-wasm/issues"
   },
   "license": "GPL-3.0-or-later",
   "author": {
@@ -20,7 +20,7 @@
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/mattgodbolt/owlet-editor.git"
+    "url": "git+https://github.com/tommy9/owlet-editor-wasm.git"
   },
   "private": true,
   "engines": {
@@ -28,6 +28,7 @@
   },
   "dependencies": {
     "base2048": "^3.0.0",
+    "beebjit-wasm": "https://github.com/tommy9/beebjit-wasm/releases/download/v0.1.0/beebjit-wasm-0.1.0-with-roms.tgz",
     "jquery": "^4.1.0",
     "jsbeeb": "3.4.0",
     "monaco-editor": "^0.58.0",
@@ -57,17 +58,22 @@
   "scripts": {
     "dev": "vite",
     "start": "vite",
-    "prebuild": "make roms",
+    "prebuild": "npm run prepare:beebjit && make roms",
     "build": "vite build",
     "preview": "vite preview",
     "lint": "eslint .",
     "lint-fix": "eslint --fix .",
     "format:check": "prettier --check .",
-    "pretest": "make roms",
+    "pretest": "npm run prepare:beebjit && make roms",
     "test": "vitest",
-    "pree2e": "make roms",
+    "pree2e": "npm run prepare:beebjit && make roms",
     "e2e": "playwright test",
-    "prepare": "husky"
+    "prepare": "husky",
+    "prepare:beebjit": "node tools/prepare-beebjit.mjs",
+    "predev": "npm run prepare:beebjit && make roms",
+    "prestart": "npm run prepare:beebjit && make roms",
+    "test:beebjit": "node --test test/beebjit-session.test.mjs test/beebjit-inspection.test.mjs test/beebjit-debugger.test.mjs test/beebjit-snapshot.test.mjs",
+    "pretest:beebjit": "npm run prepare:beebjit && make roms"
   },
   "lint-staged": {
     "*.{mjs,js,ts}": [

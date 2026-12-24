@@ -24,7 +24,7 @@ test("when WebGL starts and then fails, the picture shows in 2D and follows the 
         WebGLRenderingContext.prototype.getShaderParameter = () => false;
         window.WebGL2RenderingContext.prototype.getShaderParameter = () => false;
     });
-    await page.goto("/");
+    await page.goto("/?engine=jsbeeb");
     const shows = async () => {
         await expect
             .poll(() => page.evaluate(() => !!window.theEmulator?.beeb?.running))

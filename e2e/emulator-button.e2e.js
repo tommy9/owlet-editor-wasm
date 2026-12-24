@@ -2,11 +2,8 @@ import {expect, test} from "@playwright/test";
 import {openRunning} from "./open-running.js";
 
 test.describe("the emulator button", () => {
-    test("is named for whether the emulator is running, even when it stops itself", async ({
-        page,
-        baseURL,
-    }) => {
-        // Sending to beebjit pauses the emulator, and a failed request leaves it paused with the screen still shown.
+    test("is named for whether the emulator is running", async ({page, baseURL}) => {
+        // The fork keeps the reference emulator local; use its actual pause button.
         await openRunning(page, baseURL, 'PRINT "HELLO"');
         const button = running =>
             page.getByRole("button", {
@@ -15,7 +12,7 @@ test.describe("the emulator button", () => {
         await expect(button(true)).toBeVisible();
         await expect(page.locator("#play-pause")).not.toHaveClass(/play/);
 
-        await page.locator("#rocket").dispatchEvent("click");
+        await page.locator("#screen-button").click();
 
         await expect(button(false)).toBeVisible();
         await expect(page.locator("#play-pause")).toHaveClass(/play/);
@@ -47,7 +44,7 @@ for (const [name, viewport] of Object.entries(Viewports)) {
             const sound = () => place("#sound", "#debug");
 
             const running = await emulator();
-            await page.locator("#rocket").dispatchEvent("click");
+            await page.locator("#screen-button").click();
             await expect(page.locator("#play-pause")).toHaveClass(/play/);
             expect(await emulator()).toEqual(running);
 

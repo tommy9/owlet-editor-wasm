@@ -1,9 +1,10 @@
-## Owlet Editor🦉 ![Owlet CI and CD](https://github.com/mattgodbolt/owlet-editor/workflows/Owlet%20CI%20and%20CD/badge.svg)
-A simple, intuitive creative coding tool for BBC BASIC inspired by [BBC Micro Bot](https://mastodon.me.uk/@bbcmicrobot)
+# Owlet Editor — BeebJIT WASM
 
+A fork of [Owlet Editor](https://github.com/mattgodbolt/owlet-editor) by Dominic Pajak and Matt Godbolt, with a local [BeebJIT WASM](https://github.com/tommy9/beebjit-wasm) JIT emulator.
 
-Try it now at [bbcmic.ro](https://bbcmic.ro) and get coding! Type a program in the editor, press the run button,
-and it runs on an emulated BBC Micro beside it.
+[Open the WASM editor](https://tommy9.github.io/owlet-editor-wasm/) · [Original Owlet (bbcmic.ro)](https://bbcmic.ro) · [Standalone BeebJIT emulator](https://tommy9.github.io/beebjit-wasm/)
+
+Write BBC BASIC and run it in the browser at normal or accelerated speed. This fork is based on upstream commit [f037ba6](https://github.com/mattgodbolt/owlet-editor/commit/f037ba6) (jsbeeb 3.4.0); the fork's `main` branch retains upstream, and `wasm` contains the tested integration. It does not use the upstream experimental remote BeebJIT execution service or analytics. Both live emulators execute locally; optional legacy gallery links, external examples and explicit sharing links may access third-party sites.
 
 ## A modern editor for a classic language
 
@@ -13,7 +14,7 @@ and it runs on an emulated BBC Micro beside it.
 
 ## BBC Micro emulator for instant feedback
 
-* Integrated with JSbeeb emulator
+* BeebJIT WASM JIT by default, with jsbeeb as an explicit reference option (`?engine=jsbeeb`)
 * Sound, off at first: the Sound button under the emulator turns it on
 * A BBC Micro Model B (with the GXR graphics ROM, or without), or a BBC Master 128: choose with the menu under the
   emulator
@@ -28,7 +29,7 @@ differ from the editor's.
 ### Links that ask for sound
 
 Browsers allow sound only after a click or key press, so a link can't turn it on by itself. With `?sound` in the
-address (`https://bbcmic.ro/?sound#...`) the Sound button flashes, and the first click or key press on the page turns
+address (`?sound#...`) the Sound button flashes, and the first click or key press on the page turns
 sound on; without it, links stay quiet as they always have. The Share dialog adds `?sound` when sound was on. The
 setting isn't remembered between visits.
 
@@ -39,10 +40,11 @@ The menu under the emulator runs the program on a Model B or a Master 128 (BASIC
 [BASIC IV on the Master](docs/highlighting.md#basic-iv-the-master)). The choice is kept with the program in the
 browser and in a shared link; a link made before there was a choice runs on the Model B. The GXR graphics ROM is
 fitted only to the Model B: "Model B" has it, as it always has, and "Model B (no GXR)" leaves it out, to check what a
-program does without it. The GXR doesn't change BASIC, so the editor reads both Model Bs the same. `?experimental`
-still only shows the send to beebjit button, which works on either Model B.
+program does without it. The GXR doesn't change BASIC, so the editor reads both Model Bs the same.
 
 ### Debug: watching BASIC run
+
+The descriptions below apply to the original jsbeeb reference mode. The WASM mode uses sampled debugging, described in [the integration notes](#local-beebjit-wasm-integration-milestone-21).
 
 The Debug button under the emulator opens a panel showing BASIC's variables (the resident integers the program has
 written to, then every other variable, then the procedures and functions it has found), and marks in the editor the
@@ -169,10 +171,10 @@ $ npm run e2e   # Build, then drive the built page in a browser (first: npx play
 
 Then visit http://localhost:8080
 
-`make test` runs the tests and `make ci-check` runs what CI does. Both fetch the GXR ROM first (`make roms`, which
-`npm test` also runs); with `npx vitest run` on a fresh checkout, run `make roms` yourself. More in
-[docs/development.md](docs/development.md), and how the highlighter is checked against the real ROM in
-[docs/highlighting.md](docs/highlighting.md#checking-against-the-rom).
+`npm run test:beebjit` runs the WASM-specific integration tests. `npm run test -- --run` runs the editor tests.
+Both stage the pinned WASM package and its GXR ROM first. See [docs/development.md](docs/development.md)
+for the browser tests and publication audit, and [docs/highlighting.md](docs/highlighting.md#checking-against-the-rom)
+for how the highlighter is checked against the real ROM.
 
 ## More documentation
 
@@ -195,3 +197,120 @@ Owlet is free software, licensed under the GNU General Public License, version 3
 
 The cassette icon on the Tape button is `cassette-fill` from [Bootstrap Icons](https://icons.getbootstrap.com/),
 copyright the Bootstrap Authors, used under the [MIT License](https://github.com/twbs/icons/blob/main/LICENSE).
+
+## Local BeebJIT WASM integration (milestone 21)
+
+This project uses the versioned [BeebJIT WASM](https://github.com/tommy9/beebjit-wasm)
+package as its default live emulator. The ROM-inclusive GitHub release is pinned
+in `package.json` and `package-lock.json` alongside jsbeeb; no sibling source
+checkout or Emscripten installation is needed. Owlet retains its original editor,
+BBC BASIC II and IV tokenisers, syntax diagnostics, examples and source
+sharing. BASIC runs on the same engine and browser adapters as the
+standalone emulator. New sessions default to Model B without GXR;
+existing shared links keep their original machine/GXR semantics.
+
+### Build and host
+
+With Node 24.15+ and npm (no sibling checkout required):
+
+```sh
+npm ci --ignore-scripts
+npm run build
+npm run preview
+npm run test:beebjit
+```
+
+The build automatically stages the WASM, ESM modules, ROMs and notices
+from the installed package. The emulator source commit is recorded in
+`dist/beebjit/SOURCE.json`, with licence and runtime notices alongside it.
+Publish **the contents of `dist/`** to a static
+site such as GitHub Pages. All application asset paths are relative,
+including at a project subdirectory. Serve `.wasm` as
+`application/wasm`; HTTPS (or localhost) is appropriate for browser
+audio. No Node server, remote BeebJIT execution service, SharedArrayBuffer,
+COOP/COEP headers or hosted API keys are required at runtime.
+On this project’s local static server the editor is at
+`http://127.0.0.1:8000/owlet/`. The original jsbeeb engine is an explicit
+opt-in with `?engine=jsbeeb`; it is never an automatic fallback.
+
+Normal, Fast (wall-clock keyboard, MOS TIME and cursor blink), and
+Accurate turbo are offered. Audio is available at Normal speed only;
+when enabled at either turbo speed, the Sound button shows Sound muted.
+Selecting Normal restores playback without toggling the preference.
+Re-run a short sound program after changing speed. The
+BASIC IV tokeniser uses jsbeeb's isolated BASIC ROM routine, not a
+second live BBC Micro. Source URL, bootable DFS SSD and UEF tape export
+work with WASM, including the live SCREEN file and Save memory dialog
+as of milestone 22. Milestone 23 restores the Debug panel in WASM: live
+variables, routine names, sampled line/statement highlighting, keyboard and
+MOS waits where detectable, reported errors and numerical VDU positions.
+Debug samples every 100 ms only when enabled; the CPU stays on the WASM JIT
+with its selected speed. The sampled debugger does not record every write,
+handled ON ERROR event, exact failing statement or raster position. Resident
+integers appear once seen away from their defaults; transient writes and
+statements between samples can be missed. Exact tracing, the drawn VDU
+overlay and beam display remain reference-engine features.
+
+### Legacy snapshot links (milestone 24)
+
+Model B legacy Owlet/BBCMicrobot state links now restore in WASM rather than
+running the editor source from scratch. The shared emulator API validates
+the snapshot and selects the matching known ROM-bank layout (including
+GXR when present). It restores main RAM, CPU registers, writable CRTC
+registers, ULA control and palette after a clean MOS boot. The old format
+does not include complete peripheral/interrupt timing, sound, discs or ROM
+contents; IC32 screen wrap is inferred from the saved MOS mode. The
+status therefore says **partial restore**, and elapsed time is measured
+from restoration. Unknown or malformed formats are reported; the user can
+still explicitly Run the source. Pause/resume keeps the restored machine;
+Run starts afresh using the regular profile. Master snapshots, custom ROM
+layouts, lossless native checkpoints and automatic snapshot looping are
+not provided. No remote execution or fallback engine is involved.
+
+### Browser sound diagnostics
+
+If Normal speed and Sound on still yield silence, open
+`/owlet/audio-check.html` (relative to the deployed editor). The browser
+tone and the real BBC BASIC ENVELOPE/SOUND test independently report the
+AudioContext state, guest PCM and measured output signal. Add
+`?audioDebug=1` to the editor URL to display a live peak meter and adapter
+attachment state when diagnosing a browser issue. The meter is opt-in
+and is not active during ordinary emulation or CLOCKSP runs.
+
+
+## Milestone 22 — Memory and screen export with BeebJIT
+
+The original Save memory dialog now works with the default local WASM engine.
+It pauses the machine before reading and retains the copied byte range so the
+preview and clipboard agree. BASIC expressions (PAGE, TOP, D%, P%, variables,
+arithmetic and memory indirection) work on BASIC II and IV. The dialog offers
+physical sideways ROM/RAM banks and, on Master, ANDY, main and shadow RAM.
+Empty banks are omitted as in the reference UI. Device register ranges
+&FC00–&FEFF are deliberately rejected by the observational API.
+
+Share → Disc now includes PROGRAM, !BOOT and SCREEN. PROGRAM and tape
+export use the live BASIC PAGE, not a cached boot address. SCREEN includes
+the bytes from the current CRTC start address, with hardware scroll wrapping
+and the video-selected Master shadow/main RAM. As in the original Owlet,
+this is BBC screen memory, not an image of a palette-changing or
+mid-frame raster effect; the display mode and palette are not saved.
+
+`npm run test:beebjit` includes 128 mode/profile/backend/scroll cases,
+as well as Master physical bank/ANDY tests and a real SSD load/autoboot.
+
+### Local performance comparison (milestone 25)
+
+With the sibling BeebJIT standalone and Owlet static packages staged in
+`beebjit/dist/emulator/` and `beebjit/dist/owlet/`, run
+`node tools/prepare-perf.mjs` from this checkout and open
+[the local performance harness](http://127.0.0.1:8000/perf-test/).
+It compares matched B-no-GXR Fast JIT workloads in the real editor and
+standalone frontend, with and without display and sampled debugging.
+The benchmark uses local test fixtures, does not overwrite the saved
+editor program, and can export measured samples as JSON. It is not
+required for deployment. See BeebJIT's README-WASM for the methodology
+and results.
+
+### Publishing the WASM fork
+
+GitHub Actions builds the `wasm` branch on pushes and pull requests. For the first deployment, enable Actions on the fork and select **GitHub Actions** in Settings → Pages. Dispatch **Owlet WASM CI and Pages** on `wasm` with `deploy_pages` selected. Only the reviewed `dist/` output is uploaded; no node_modules, local fixtures, or build cache is published. Each build uses the repository's exact source commit, and the pinned emulator's source reference and licences are available in the About panel. For local source maps use `OWLET_SOURCE_MAPS=1 npm run build`.

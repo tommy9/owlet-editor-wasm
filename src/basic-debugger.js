@@ -102,8 +102,9 @@ export class BasicDebugger {
         this.emulator = emulator;
         this.dialect = dialect;
         this.watch = new BasicWatch();
-        this.decorations = editor.createDecorationsCollection();
+        this.sampled = emulator.localWasm === true;
         this.panel = document.getElementById("debugger");
+        this.decorations = editor.createDecorationsCollection();
         this.status = this.panel.querySelector(".debug-status");
         this.handled = this.panel.querySelector(".debug-handled");
         this.handledMark = editor.createDecorationsCollection();
@@ -113,8 +114,15 @@ export class BasicDebugger {
         this.beamButton = document.getElementById("show-beam");
         this.beamWanted = localStorage.getItem(ShowBeamKey) === "true";
         this.beamButton.setAttribute("aria-pressed", String(this.beamWanted));
+        if (this.sampled) {
+            this.beamButton.hidden = true;
+            this.panel.querySelector(".debug-capability").hidden = false;
+        }
         this.vduToggle = document.getElementById("show-vdu");
         this.vduToggle.checked = rememberedVdu();
+        if (this.sampled)
+            this.vduToggle.parentElement.title =
+                "List sampled MOS VDU positions (no raster overlay)";
         this.vduToggle.addEventListener("change", () => this.toggleVdu());
         this.vdu = new VduOverlay(
             emulator,
@@ -127,7 +135,8 @@ export class BasicDebugger {
         this.frame = 0;
         this.latestHandled = {total: 0, frame: 0};
         this.forgetShown();
-        emulator.onProgramStart = () => this.watch.restart();
+        emulator.onProgramStart = () =>
+            this.sampled ? this.watch.untrack() : this.watch.restart();
         new ResizeObserver(() => this.reserveScreen()).observe(this.panel);
     }
 
@@ -154,7 +163,7 @@ export class BasicDebugger {
     }
 
     showBeam() {
-        this.emulator.showBeam(this.on && this.beamWanted);
+        if (!this.sampled) this.emulator.showBeam(this.on && this.beamWanted);
     }
 
     toggleVdu() {
@@ -207,15 +216,34 @@ export class BasicDebugger {
     }
 
     update() {
-        const {beeb} = this.emulator;
-        if (!beeb || this.emulator.rebuilding) return;
-        const state = this.watch.read(beeb);
+        const beeb = this.sampled ? this.emulator.inspection : this.emulator.beeb;
+        if (!beeb || this.emulator.rebuilding || this.emulator.beeb?.state === "faulted") {
+            this.decorations.clear();
+            this.handledMark.clear();
+            this.forgetShown();
+            this.showStatus("Preparing BASIC…", null);
+            this.showVariables({residents: [], variables: [], routines: []});
+            this.vdu.hide();
+            return;
+        }
+        let state;
+        try {
+            state = this.watch.read(beeb);
+        } catch (error) {
+            if (!this.sampled) throw error;
+            this.decorations.clear();
+            this.forgetShown();
+            this.showStatus("BASIC workspace unavailable at this sample", null);
+            this.showVariables({residents: [], variables: [], routines: []});
+            this.vdu.hide();
+            return;
+        }
         const line = state.line ?? state.error?.line;
         const range = state.basic && line ? statementAt(this.statements(), line) : null;
         const mark = state.error ? markFor(state.error) : "running";
         this.showRange(range, mark);
         this.showStatus(describe(state, range), state.error ? mark : null);
-        this.showHandled(state.basic ? state.handled : {total: 0, errors: []});
+        if (!this.sampled) this.showHandled(state.basic ? state.handled : {total: 0, errors: []});
         this.showVariables(state.basic ? state : {residents: [], variables: [], routines: []});
         this.vdu.update();
     }

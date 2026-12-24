@@ -18,7 +18,7 @@ const AssembledText = "©Ċ¢čƅpƆqHello, owl!čĀĊ`";
 const Shadow = ['10 MODE 135:PRINT "HELLO";', "20 ?&7C00=&11:?&7C01=&22", "30 END"].join("\n");
 
 const link = (program, state) =>
-    `/#${encodeURIComponent(JSON.stringify({v: 1, program, ...state}))}`;
+    `/?engine=jsbeeb#${encodeURIComponent(JSON.stringify({v: 1, program, ...state}))}`;
 
 /** Opens the built page on a program, and fails the test on any page error or console error. */
 async function open(page, context, baseURL, program, state = {}) {

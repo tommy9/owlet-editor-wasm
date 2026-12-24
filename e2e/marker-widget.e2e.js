@@ -1,7 +1,7 @@
 import {expect, test} from "@playwright/test";
 import {installFakeClock} from "./fake-clock.js";
 
-const link = program => `/#${encodeURIComponent(JSON.stringify({v: 1, program}))}`;
+const link = program => `/?engine=jsbeeb#${encodeURIComponent(JSON.stringify({v: 1, program}))}`;
 
 const line = (page, text) => page.locator(".monaco-editor .view-line").filter({hasText: text});
 

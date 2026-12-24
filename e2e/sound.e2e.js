@@ -9,7 +9,7 @@ test("the sound button says so when the sound could not be set up", async ({page
     await page.addInitScript(() => {
         AudioWorklet.prototype.addModule = () => Promise.reject(new Error("Blocked"));
     });
-    await page.goto("/");
+    await page.goto("/?engine=jsbeeb");
     const button = page.locator("#sound");
     await expect(button).toHaveAccessibleName("Sound off");
     await page.waitForFunction(() => window.theEmulator?.ready);
@@ -38,7 +38,7 @@ test("the sound turns on, and fetches nothing that the build leaves out", async 
         url => url.origin !== new URL(baseURL).origin,
         route => route.abort(),
     );
-    await page.goto("/");
+    await page.goto("/?engine=jsbeeb");
     await page.waitForFunction(() => window.theEmulator?.ready);
 
     await page.locator("#sound").click();
@@ -52,7 +52,7 @@ test("the sound button is coloured by its state", async ({page, baseURL}) => {
         url => url.origin !== new URL(baseURL).origin,
         route => route.abort(),
     );
-    await page.goto("/");
+    await page.goto("/?engine=jsbeeb");
     await page.waitForFunction(() => window.theEmulator?.ready);
     const colours = locator =>
         locator.evaluate(element => {

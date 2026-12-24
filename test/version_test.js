@@ -7,7 +7,7 @@ describe("describeBuild", () => {
     it("links the short sha to the full commit", () => {
         expect(describeBuild(sha, "2026-11-15")).toEqual({
             label: "0123456, built 2026-11-15",
-            url: `https://github.com/mattgodbolt/owlet-editor/commit/${sha}`,
+            url: `https://github.com/tommy9/owlet-editor-wasm/commit/${sha}`,
         });
     });
 

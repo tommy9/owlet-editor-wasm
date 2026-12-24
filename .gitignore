@@ -1,8 +1,12 @@
+/node_modules/
+/dist/
+/public/beebjit/
+/.cache/
+/test-results/
+/playwright-report/
+.DS_Store
+
 *.swp
 *~
-/node_modules
-/dist
 .eslintcache
-/.cache
-/test-results
-/playwright-report
+/public/LICENSE

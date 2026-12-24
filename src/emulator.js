@@ -18,8 +18,6 @@ const TeletextCrop = {
 };
 const urlParams = new URLSearchParams(window.location.search);
 
-let beebjitIncoming = false;
-
 // jsbeeb maps the keypad's Enter to the Master's keypad key, which a Model B lacks; Owlet has always made it Return.
 const KeypadEnterAsReturn = [{host: "NUMPADENTER", key: "RETURN"}];
 
@@ -248,7 +246,7 @@ export class Emulator {
     }
 
     timer() {
-        if (this.beeb && !beebjitIncoming && !this.showCoords) {
+        if (this.beeb && !this.showCoords) {
             this.emuStatus.textContent = `${Math.floor(this.totalCycles / this.cyclesPerSecond)} s`;
         }
     }
@@ -267,53 +265,6 @@ export class Emulator {
         this.beeb?.pause();
         this.sound.setRunning(false);
         this.onRunningChange?.(false);
-    }
-
-    async beebjit(tokenised) {
-        this.pause();
-        const {beeb} = this;
-
-        beebjitIncoming = true;
-
-        function myCounter() {
-            this.emuStatus.innerHTML += ".";
-            if (this.emuStatus.innerHTML.length > 18) this.emuStatus.innerHTML = "Calling beebjit";
-        }
-
-        this.emuStatus.innerHTML = "Calling beebjit";
-        const counterInterval = setInterval(myCounter.bind(this), 200);
-        const basic = btoa(tokenised).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-
-        const response = await fetch(
-            "https://api.bbcmic.ro/beta?saveAddress=0&saveLength=8000&basic=" + basic,
-            {
-                headers: {
-                    "x-api-key": "YrqLWPW1mvbEIJs1bT0m3DAoTJLKd9xaGEQaI5xa",
-                },
-            },
-        );
-        beebjitIncoming = false;
-        this.state = await response.json();
-        // The machine may have been replaced meanwhile, and the snapshot is of a Model B, not the new one's to load.
-        if (beeb !== this.beeb) {
-            clearInterval(counterInterval);
-            return;
-        }
-        const t0 = performance.now();
-        this.snapshot.load(this.state, this.beeb);
-        this.onProgramStart?.();
-        this.loopStart = this.cyclesPerSecond * 60 * 60 * 3; // 3 hours
-        this.setTotalCycles(this.loopStart);
-        this.loopLength = 6000000 + 320000;
-
-        const t1 = performance.now();
-        const t2 = Math.round((t1 - t0) * 1000) / 1000;
-        console.log(`State snapshot loaded in ${t2}ms.`);
-
-        this.start();
-
-        clearInterval(counterInterval);
-        this.timer();
     }
 
     async runProgram(tokenised) {

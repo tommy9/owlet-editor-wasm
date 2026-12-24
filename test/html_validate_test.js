@@ -3,8 +3,8 @@ import {describe, expect, it} from "vitest";
 import {HtmlValidate} from "html-validate";
 import {attributionNodes} from "../src/attribution-nodes.js";
 
-// Pages we author. index.html is a Vite/EJS template, so its template tags are removed before checking.
-const AuthoredPages = ["index.html", "src/root.html", "src/analytics.html"];
+// Pages we author.
+const AuthoredPages = ["index.html", "src/root.html"];
 
 const validator = new HtmlValidate({
     extends: ["html-validate:recommended"],

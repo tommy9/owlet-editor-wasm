@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BeebJIT audio diagnostics</title>
+<style>
+body{font:16px system-ui,sans-serif;max-width:42rem;margin:3rem auto;padding:0 1rem;background:#222;color:#eee}
+button{font:inherit;padding:.7rem 1rem;margin:.3rem .2rem .3rem 0;cursor:pointer}
+pre{white-space:pre-wrap;padding:1rem;background:#111;line-height:1.5}
+a{color:#b7d78a}
+</style>
+</head>
+<body>
+<h1>BeebJIT audio diagnostics</h1>
+<p>Each test plays a short sound at a modest volume. Try the browser tone first, then the same ENVELOPE/SOUND program as Owlet.</p>
+<button id="tone">Play browser tone</button>
+<button id="basic">Run BBC BASIC sound</button>
+<pre id="result" role="status">Ready. Click a test.</pre>
+<p><a href="./">Back to Owlet</a></p>
+<script type="module">
+import {createEmulator} from "./beebjit/emulator.mjs";
+import {attachAudio} from "./beebjit/browser.mjs";
+const $=id=>document.getElementById(id);
+const source=Uint8Array.of(13,0,10,43,32,226,32,50,44,49,44,50,44,45,50,44,50,44,49,48,44,50,48,44,49,48,44,49,44,48,44,48,44,45,49,44,49,48,48,44,49,48,48,13,0,20,18,32,212,32,49,44,50,44,49,48,48,44,49,48,48,13,255);
+let busy=false, context;
+const delay=ms=>new Promise(r=>setTimeout(r,ms));
+async function test(kind){
+    if(busy)return;
+    busy=true;
+    $("tone").disabled=$("basic").disabled=true;
+    let machine, adapter, analyser, off;
+    try {
+        const AudioContext=window.AudioContext||window.webkitAudioContext;
+        context ||= new AudioContext();
+        // Resume directly in the user's gesture, before any asynchronous WASM loading.
+        await context.resume();
+        analyser=context.createAnalyser();
+        analyser.fftSize=2048;
+        analyser.connect(context.destination);
+        const start=context.currentTime;
+        let pcmCount=0, pcmPeak=0, outputPeak=0, outputRms=0, activeFrames=0, chunks=0;
+        let end;
+        const report=()=>{
+            const samples=new Float32Array(analyser.fftSize);
+            analyser.getFloatTimeDomainData(samples);
+            let mb=0, sum=0;
+            for(const x of samples){mb=Math.max(mb,Math.abs(x));sum+=x*x;}
+            outputPeak=Math.max(outputPeak,mb);
+            outputRms=Math.max(outputRms,Math.sqrt(sum/samples.length));
+            if(mb>0.001)activeFrames++;
+            $("result").textContent=[
+                kind==="tone"?"Browser oscillator":"BBC BASIC, shared BeebJIT audio adapter",
+                "Context: "+context.state+" at "+context.sampleRate+" Hz",
+                "Context clock advanced: "+((end??context.currentTime)-start).toFixed(3)+" s",
+                "Guest PCM samples: "+pcmCount+" ("+chunks+" chunks); peak "+pcmPeak,
+                "Web Audio output peak: "+outputPeak.toFixed(5)+"; RMS "+outputRms.toFixed(5),
+                "Non-silent measured frames: "+activeFrames,
+                end===undefined?"Running…":"Finished. Did you hear the sound?"
+            ].join("\n");
+        };
+        if(kind==="tone"){
+            const osc=context.createOscillator(),gain=context.createGain();
+            osc.frequency.value=440;
+            gain.gain.value=0.08;
+            osc.connect(gain);gain.connect(analyser);
+            osc.start();osc.stop(context.currentTime+1.5);
+            osc.onended=()=>{osc.disconnect();gain.disconnect();};
+        }else{
+            machine=await createEmulator({profile:"B-no-GXR", backend:"wasmjit",optimizations:["regions","bridge","prefix","rom-epoch"]});
+            off=machine.onAudio(({samples})=>{pcmCount+=samples.length;chunks++;for(const x of samples)pcmPeak=Math.max(pcmPeak,Math.abs(x));});
+            // Direct the unchanged shared adapter through an analyser, then to
+            // the actual device. All Web Audio methods are bound to the real context.
+            const measured={
+                get state(){return context.state;},get currentTime(){return context.currentTime;},
+                destination:analyser,
+                createGain:context.createGain.bind(context),
+                createBuffer:context.createBuffer.bind(context),
+                createBufferSource:context.createBufferSource.bind(context),
+            };
+            adapter=await attachAudio(machine,{context:measured,resume:false});
+            await machine.runBasic({bytes:source,dialect:"II"});
+        }
+        for(let i=0;i<100;i++){report();await delay(30);}
+        end=context.currentTime;
+        report();
+    }catch(error){$("result").textContent=String(error);}
+    finally{
+        await adapter?.detach();
+        off?.();
+        await machine?.dispose();
+        analyser?.disconnect();
+        busy=false;
+        $("tone").disabled=$("basic").disabled=false;
+    }
+}
+$("tone").onclick=()=>test("tone");
+$("basic").onclick=()=>test("basic");
+</script>
+</body></html>

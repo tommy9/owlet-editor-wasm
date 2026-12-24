@@ -1,4 +1,4 @@
-const CommitUrl = "https://github.com/mattgodbolt/owlet-editor/commit/";
+const CommitUrl = "https://github.com/tommy9/owlet-editor-wasm/commit/";
 const ShortShaLength = 7;
 
 export function describeBuild(sha, date) {

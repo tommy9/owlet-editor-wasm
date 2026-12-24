@@ -5,11 +5,15 @@ import {OwletEditor} from "./owlet";
 import {backwardCompat} from "./tokens";
 import "@fortawesome/fontawesome-free/js/all.js";
 import "@fortawesome/fontawesome-free/css/all.css";
-import logo from "/assets/images/monster.png";
 import "./owlet-editor.less";
 import {saveMachine, saveProgram, savedMachine, savedProgram} from "./saved-program";
-import {choiceNamed} from "./machines";
+import {choiceNamed, NoGxr} from "./machines";
 import {attributionNodes} from "./attribution-nodes";
+
+const logo = new URL(
+    "assets/images/monster.png",
+    new URL(import.meta.env.BASE_URL, window.location.href),
+).href;
 
 self.MonacoEnvironment = {getWorker: () => new EditorWorker()};
 
@@ -30,11 +34,6 @@ async function loadCachedProgram(id) {
     if (response.status === 200) {
         const json = await response.json();
         json.program = json.toot;
-        if (json.mode > 1) {
-            console.log("experimental features enabled");
-            const rocket = document.getElementById("rocket");
-            rocket.style.display = "block";
-        }
         updateUiForProgram(id, json, 3);
         return json;
     }
@@ -96,7 +95,10 @@ async function getInitialState(id) {
         "GOTO 20",
     ].join("\n");
 
-    return OwletEditor.stateForBasicProgram(FallbackDefaultProgram);
+    return OwletEditor.stateForBasicProgram(
+        FallbackDefaultProgram,
+        new URLSearchParams(location.search).get("engine") === "jsbeeb" ? undefined : NoGxr,
+    );
 }
 
 async function initialise() {
@@ -130,24 +132,52 @@ async function initialise() {
 
     // Check if we reference a cached tweet on first load and convert it to URL hash
 
-    const owletEditor = new OwletEditor(saveProgram, saveMachine);
+    // A local, same-origin benchmark iframe must not change the user's
+    // saved source or machine preference. The full editor and scheduler
+    // still run normally.
+    const perf = window.parent !== window && urlParams.has("perf-test");
+    const owletEditor = new OwletEditor(
+        perf ? () => {} : saveProgram,
+        perf ? () => {} : saveMachine,
+    );
 
-    await owletEditor.initialise(await getInitialState(urlParams.get("t")));
+    await owletEditor.initialise(
+        perf
+            ? OwletEditor.stateForBasicProgram("REM Performance test", NoGxr)
+            : await getInitialState(urlParams.get("t")),
+    );
+    if (perf && owletEditor.emulator.localWasm) {
+        window.__beebjitPerf = {
+            get machine() {
+                return owletEditor.emulator.beeb;
+            },
+            async run(workload) {
+                $("#wasm-pace").val("fast");
+                await owletEditor.emulator.setPace("fast");
+                await owletEditor.setState(
+                    OwletEditor.stateForBasicProgram(workload.source, NoGxr),
+                );
+                if (owletEditor.emulator.error) throw new Error(owletEditor.emulator.error);
+            },
+            debug(on) {
+                if (owletEditor.basicDebugger.on !== on) owletEditor.basicDebugger.toggle();
+            },
+            async dispose() {
+                await owletEditor.emulator.session.dispose();
+            },
+        };
+    }
     window.onhashchange = () => {
         const state = OwletEditor.decodeStateString(window.location.hash.substring(1));
         if (state) {
-            owletEditor.setState(state);
+            void owletEditor.setState(state).catch(error => owletEditor.emulator.report?.(error));
             consumeHash();
         }
     };
-
-    if (urlParams.get("experimental")) {
-        console.log("experimental features enabled");
-        const rocket = document.getElementById("rocket");
-        rocket.style.display = "block";
-    }
 }
 
-initialise().then(() => {
-    // And we're ready to go here.
+initialise().catch(error => {
+    const status = document.getElementById("emu_status");
+    if (status) status.textContent = error.message || String(error);
+    console.error("Owlet initialisation failed", error);
 });

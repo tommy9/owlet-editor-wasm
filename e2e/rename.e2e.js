@@ -7,7 +7,7 @@ const OtherLoop = "20 FOR J=0 TO 360:S(J)=SIN(RAD(J)):NEXT";
 const IntegerLoop = "20 FOR I%=0 TO 360:S(I%)=SIN(RAD(I%)):NEXT";
 const CarryLoop = "20 FOR C%=0 TO 360:S(C%)=SIN(RAD(C%)):NEXT";
 
-const link = program => `/#${encodeURIComponent(JSON.stringify({v: 1, program}))}`;
+const link = program => `/?engine=jsbeeb#${encodeURIComponent(JSON.stringify({v: 1, program}))}`;
 
 const loopLine = page => page.locator(".monaco-editor .view-line").filter({hasText: /^\s*20\s/});
 

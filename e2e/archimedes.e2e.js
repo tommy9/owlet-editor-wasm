@@ -1,7 +1,7 @@
 import {expect, test} from "@playwright/test";
 
 const Program = ['PRINT "A&B"', "GOTO 11", '11 PRINT "X Y"'].join("\n");
-const link = program => `/#${encodeURIComponent(JSON.stringify({v: 1, program}))}`;
+const link = program => `/?engine=jsbeeb#${encodeURIComponent(JSON.stringify({v: 1, program}))}`;
 
 test.describe("Share to Archimedes (#338)", () => {
     test("opens archi.medes.live with the editor's text, URL encoded", async ({

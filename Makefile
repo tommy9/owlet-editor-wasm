@@ -12,7 +12,9 @@ help:  ## Shows this help
 	@grep -E '^[0-9a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-20s\033[0m %s\n", $$1, $$2}'
 
 .PHONY: prereqs
-prereqs: $(NPM_UPDATED) roms
+prereqs: $(NPM_UPDATED)
+	$(NPM) run prepare:beebjit
+	$(MAKE) roms
 
 $(NPM_UPDATED): package.json
 	$(NPM) install --production=false
@@ -37,8 +39,9 @@ $(GXR_CACHED):
 	@node -e 'const h=require("crypto").createHash("sha256").update(require("fs").readFileSync(process.argv[1])).digest("hex"); if (h !== process.argv[2]) { console.error("gxr.rom: expected sha256 " + process.argv[2] + " but got " + h); process.exit(1); }' $@.tmp $(GXR_SHA256) || { rm -f $@.tmp; exit 1; }
 	mv $@.tmp $@
 
-# Order-only on npm: installing must come first, but a newer install is no reason to copy the ROM again.
-$(ROM_DIR)/gxr.rom: $(GXR_CACHED) | $(NPM_UPDATED)
+# Install npm dependencies before staging the reference ROMs.
+$(ROM_DIR)/gxr.rom: $(GXR_CACHED)
+	@test -f node_modules/jsbeeb/package.json || { echo "Run npm ci before building Owlet"; exit 1; }
 	@mkdir -p $(ROM_DIR)
 	cp $< $@
 
@@ -81,7 +84,7 @@ clean:  ## Cleans up everything
 run: prereqs  ## Runs a local version on port 8080
 	$(NPM) run dev
 
-HASH := $(shell git rev-parse HEAD)
+HASH := $(shell git rev-parse HEAD 2>/dev/null)
 .PHONY: dist
 dist: export NODE_ENV=production
 dist: prereqs build  ## Creates a distribution

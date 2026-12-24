@@ -12,7 +12,7 @@ test("the picture shows on the page's own canvas when WebGL is not available", a
         url => url.origin !== new URL(baseURL).origin,
         route => route.abort(),
     );
-    await page.goto("/");
+    await page.goto("/?engine=jsbeeb");
 
     await expect
         .poll(() =>

@@ -1,4 +1,4 @@
-import {AcornDFSdisc} from "./DFS";
+import {AcornDFSdisc} from "./DFS.js";
 
 const ScreenEnd = 0x8000;
 const BytesPerCell = 8;
@@ -39,6 +39,7 @@ export function screenMemory(machine) {
  * @returns {{base: number, bytes: number[]}}
  */
 export function screenDump(machine) {
+    if (machine.captureScreen) return machine.captureScreen();
     const {wrap, shadow} = machine.video.state();
     const {base, size, start, teletext} = screenMemory(machine);
     const bytes = [];
@@ -76,10 +77,24 @@ function bitmapAddress(subtract, offset) {
  */
 export function basicSaveAddresses(machine) {
     const page = machine.memory.peek(BasicPageHighByte) << 8;
+    return basicSaveAddressesForPage(page, machine.model.isMaster);
+}
+
+export function basicSaveAddressesForPage(page, isMaster) {
     return {
         load: IoProcessor + page,
-        exec: IoProcessor + (machine.model.isMaster ? BasicIVExec : BasicIIExec),
+        exec: IoProcessor + (isMaster ? BasicIVExec : BasicIIExec),
     };
+}
+
+/** Source-only disc for backends without a video memory snapshot capability. */
+export function sourceDiscImage(program, page, isMaster) {
+    const disc = new AcornDFSdisc();
+    const {load, exec} = basicSaveAddressesForPage(page, isMaster);
+    disc.save("README", "Created by Owlet (BeebJIT WASM)\r", 0x0000, 0x0000);
+    disc.save("PROGRAM", program, load, exec);
+    disc.save("!BOOT", '*BASIC\rCHAIN"PROGRAM"\r', BootFileAddress, BootFileAddress);
+    return disc.image;
 }
 
 /** The exported disc: the tokenised `program`, booted with SHIFT+BREAK, and the screen `machine` shows. */

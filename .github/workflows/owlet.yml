@@ -1,71 +1,79 @@
-name: Owlet CI and CD
+name: Owlet WASM CI and Pages
+on:
+  push:
+    branches: [wasm]
+  pull_request:
+    branches: [wasm]
+  workflow_dispatch:
+    inputs:
+      deploy_pages:
+        description: Deploy the tested static editor to GitHub Pages
+        type: boolean
+        default: false
 
-on: [push]
+permissions:
+  contents: read
 
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: read
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
         with:
-          node-version: 24.x
-      - uses: actions/cache@v6
-        with:
-          path: .cache/roms
-          key: roms-${{ hashFiles('Makefile') }}
-      - run: make ci-check
-      - name: Cache the Playwright browser
-        uses: actions/cache@v6
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
-      - name: Install the Playwright browser
+          node-version: '24'
+          package-manager-cache: false
+      - name: Install locked dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Build static editor
+        run: npm run build
+      - name: WASM integration regression tests
+        run: npm run test:beebjit
+      - name: Editor unit tests
+        run: npm run test -- --run --maxWorkers=2
+      - name: Install Chromium
         run: npx playwright install --with-deps chromium
-      - name: Browser tests (against the page ci-check built)
-        run: make e2e
+      - name: WASM browser regression tests
+        run: npm run e2e -- e2e/beebjit.e2e.js --workers=2
         env:
           E2E_SKIP_BUILD: "1"
-      - uses: actions/upload-artifact@v7
+      - name: Audit static output
+        run: node tools/check-publication.mjs
+      - name: Configure Pages
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/wasm' && inputs.deploy_pages
+        uses: actions/configure-pages@v6
+      - name: Upload Pages artifact
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/wasm' && inputs.deploy_pages
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist
+          include-hidden-files: true
+      - name: Upload test failure diagnostics
+        uses: actions/upload-artifact@v6
         if: failure()
         with:
-          name: playwright-test-results
+          name: test-results
           path: test-results/
-          retention-days: 7
-  deploy-code:
+          if-no-files-found: ignore
+
+  deploy:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/wasm' && inputs.deploy_pages
     needs: build-and-test
-    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
     concurrency:
-      group: deploy
+      group: github-pages
       cancel-in-progress: false
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24.x
-      - uses: actions/cache@v6
-        with:
-          path: .cache/roms
-          key: roms-${{ hashFiles('Makefile') }}
-      - run: make dist
-      - name: upload distribution to s3
-        uses: jakejarvis/s3-sync-action@v0.5.1
-        with:
-          args: --acl public-read --follow-symlinks --exclude index.html
-        env:
-          AWS_S3_BUCKET: ${{ secrets.AWS_S3_BUCKET }}
-          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_KEY }}
-          AWS_REGION: "us-east-1"
-          SOURCE_DIR: "dist"
-      - name: upload new index.html to s3 (with cache control magic)
-        uses: jakejarvis/s3-sync-action@v0.5.1
-        with:
-          args: --acl public-read --exclude '*' --include index.html --cache-control max-age=0 --metadata-directive REPLACE
-        env:
-          AWS_S3_BUCKET: ${{ secrets.AWS_S3_BUCKET }}
-          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_KEY }}
-          AWS_REGION: "us-east-1"
-          SOURCE_DIR: "dist"
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@v5

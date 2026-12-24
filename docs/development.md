@@ -15,11 +15,10 @@ $ npm run e2e   # Build, then drive the built page in a browser (first: npx play
 
 Then visit http://localhost:8080
 
-The `make` targets first install the npm packages and fetch the GXR ROM, which is not kept in the repository: it is
-downloaded once into `.cache/roms`, checked against its hash, and copied into jsbeeb's ROMs. `npm test`,
-`npm run build` and `npm run e2e` run `make roms` first, so they fetch it too (a no-op once it is there); `npx vitest run`
-and the pre-commit hook do not, so run `make roms` once after a fresh checkout or after `npm install` replaces jsbeeb.
-The tests assume the ROM is there rather than skip without it.
+Use Node 24.15+ and `npm ci --ignore-scripts` to install the locked dependencies. The build and test scripts stage
+the pinned BeebJIT WASM release into `public/beebjit/`, verify its GXR ROM hash, and copy that ROM to the jsbeeb
+reference engine. No sibling checkout, Emscripten installation or remote execution key is needed.
+For direct Vitest invocations run `npm run prepare:beebjit && make roms` first.
 
 ## Build System
 
@@ -31,10 +30,11 @@ Owlet builds with Vite. It moved from webpack to match its jsbeeb dependency, wh
   runs one file.
 - `make lint` checks the code with ESLint, and `make lint-fix` fixes what it can.
 - `make check` runs the tests and `lint-fix`, before committing.
-- `make ci-check` is what CI runs: the tests, lint, `prettier --check` and the build, failing rather than fixing.
+- The WASM fork’s GitHub Actions workflow runs the production build, the WASM Node regressions, the Vitest editor suite, the WASM Chromium tests and a static publication audit.
+- `npm run test:beebjit` runs the dedicated Node integration tests.
+- `node tools/check-publication.mjs` audits an existing production build.
 - `make e2e` (or `npm run e2e`) runs the browser tests, Playwright in `e2e/` (`*.e2e.js`): it builds the page and
-  serves it with `vite preview` on port 4791, and needs a browser (`npx playwright install chromium`). CI runs them
-  after `make ci-check`.
+  serves it with `vite preview` on port 4791, and needs a browser (`npx playwright install chromium`). The Pages workflow runs the WASM-specific browser suite before deployment.
 - `OWLET_CORPUS=programs.json npx vitest run test/completions_test.js` runs the completions test over a corpus of saved
   programs that cannot be checked in (a JSON array of `{id, text}`). CI runs the same check over our own programs (the
   examples and the ROM oracle's generator with a fixed seed) without it.

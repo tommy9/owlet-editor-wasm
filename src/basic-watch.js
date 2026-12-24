@@ -16,7 +16,7 @@ import {
     TextPointerBase,
     TextPointerOffset,
 } from "jsbeeb/basic";
-import {keywords} from "./tokens";
+import {keywords} from "./tokens.js";
 
 const LineHeaderBytes = 4;
 const TextPointerHigh = TextPointerBase + 1;
@@ -387,6 +387,19 @@ function osWait(machine) {
     return stackHolds(machine, PrinterWaitReturns[os]) ? {kind: "printer", keyword: null} : null;
 }
 
+// The MOS RDCHV routine and the return addresses above the current stack
+// pointer identify a keyboard read even if an IRQ is in progress.
+function sampledWait(machine) {
+    const {peek} = machine.memory;
+    const {pc, s} = machine.registers();
+    const routine = word(peek, 0x210);
+    const reading = address => address >= routine && address < routine + 0x40;
+    if (reading(pc)) return {kind: "keyboard", keyword: null};
+    for (let at = s + 1; at < 0xff; ++at)
+        if (reading(word(peek, StackPage + at))) return {kind: "keyboard", keyword: null};
+    return null;
+}
+
 export class BasicWatch {
     constructor() {
         this.language = null;
@@ -418,6 +431,10 @@ export class BasicWatch {
         this.untrack();
         this.machine = machine;
         const {peek} = machine.memory;
+        if (!machine.debug) {
+            this.restart();
+            return;
+        }
         this.hook = machine.debug.onWrite((address, value, pc) => {
             if (address >= ResidentFirstByte && address <= ResidentLastByte)
                 this.written |= residentBit(address);
@@ -505,6 +522,7 @@ export class BasicWatch {
     }
 
     forgetMoving() {
+        this.sampledReading = null;
         this.movedOn = true;
         this.stalled = false;
         this.readAt = null;
@@ -579,9 +597,20 @@ export class BasicWatch {
         if (!basic) return {basic, title};
         const {peek} = machine.memory;
         const {page, reading: sampled} = readPointers(peek);
-        const reading = this.settled(machine, sampled);
+        const snapshot = !machine.debug;
+        if (snapshot && this.sampledReading !== sampled) this.movedOn = true;
+        this.sampledReading = sampled;
+        const reading = snapshot ? sampled : this.settled(machine, sampled);
         const line = lineHolding(peek, page, reading);
         const stalled = this.stalledSinceLastRead(machine);
+        const residents = readResidentIntegers(peek);
+        if (snapshot) {
+            // Only observed non-default values can be attributed to writes.
+            residents.forEach((resident, i) => {
+                if (notAtStart(resident)) this.written |= 1 << i;
+            });
+            if (line) this.stopped = null;
+        }
         return {
             basic,
             title,
@@ -591,10 +620,15 @@ export class BasicWatch {
                 offset: reading - line.start - LineHeaderBytes,
             },
             wait:
-                line && this.waitFor(osWait(machine) ?? readWait(machine, line, keywords), stalled),
+                line &&
+                this.waitFor(
+                    osWait(machine) ??
+                        (snapshot ? sampledWait(machine) : readWait(machine, line, keywords)),
+                    stalled,
+                ),
             error: line ? null : this.errorAtPrompt(peek, page, keywords),
             handled: this.handledErrors(keywords),
-            residents: writtenResidentIntegers(readResidentIntegers(peek), this.written),
+            residents: writtenResidentIntegers(residents, this.written),
             ...readVariables(peek),
         };
     }

@@ -72,7 +72,7 @@ const Machines = [
 ];
 
 const link = (program, state) =>
-    `/#${encodeURIComponent(JSON.stringify({v: 1, program, ...state}))}`;
+    `/?engine=jsbeeb#${encodeURIComponent(JSON.stringify({v: 1, program, ...state}))}`;
 
 /** Opens the built page on a program, and fails the test on any page error or console error. */
 async function open(page, baseURL, program, state) {

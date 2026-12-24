@@ -1,7 +1,7 @@
 import {expect, test} from "@playwright/test";
 
 const Program = '10 PRINT "EDIT"';
-const link = program => `/#${encodeURIComponent(JSON.stringify({v: 1, program}))}`;
+const link = program => `/?engine=jsbeeb#${encodeURIComponent(JSON.stringify({v: 1, program}))}`;
 
 test.describe("3D button", () => {
     test.beforeEach(async ({page, baseURL}) => {

@@ -9,6 +9,7 @@ import "monaco-editor/editor/contrib/hover/browser/hoverContribution";
 import "monaco-editor/editor/contrib/codeAction/browser/codeActionContributions";
 
 import {Emulator} from "./emulator";
+import {BeebjitEmulator} from "./beebjit-emulator";
 import {BasicDebugger} from "./basic-debugger";
 import {SaveMemory} from "./save-memory";
 import {wrapTab} from "./wrap-tab";
@@ -56,6 +57,8 @@ import {discImage} from "./disc-export";
 import {createVduReference} from "./vdu-reference";
 import {describeBuild} from "./version";
 
+// jsbeeb remains available only as an explicitly selected reference engine.
+const UseJsbeeb = new URLSearchParams(window.location.search).get("engine") === "jsbeeb";
 const TweetMaximum = 500;
 const StateVersion = 1;
 const SyntaxMarkerDelayMs = 500;
@@ -152,7 +155,7 @@ export class OwletEditor {
             keybindingContext: null,
             contextMenuGroupId: "navigation",
             contextMenuOrder: 1.5,
-            run: () => this.updateProgram(),
+            run: () => (UseJsbeeb ? this.updateProgram() : this.run()),
         });
 
         this.editor.addAction({
@@ -208,11 +211,17 @@ export class OwletEditor {
             this.updateSyntaxMarkers();
         });
 
-        this.emulator = new Emulator($("#emulator"));
+        this.emulator = UseJsbeeb
+            ? new Emulator($("#emulator"))
+            : new BeebjitEmulator($("#emulator"));
         this.saveMemory = new SaveMemory(this.emulator);
         for (const modal of document.querySelectorAll("dialog.modal")) wrapTab(modal);
         this.emulator.onRunningChange = running => this.showRunning(running);
         this.basicDebugger = new BasicDebugger(this.editor, this.emulator, () => this.dialect);
+        $("#engine-label").text(UseJsbeeb ? "jsbeeb (reference)" : "BeebJIT WASM JIT");
+        if (!UseJsbeeb) {
+            $("#debug").attr("title", "Inspect live BASIC state (sampled; no instruction tracing)");
+        } else $("#wasm-pace").hide();
 
         this.examples = {};
         for (const example of Examples.examples) this.addExample(example);
@@ -245,7 +254,8 @@ export class OwletEditor {
         const example = this.examples[id];
         if (example.basic) {
             this.updateEditorText(example.basic, "load example");
-            this.updateProgram();
+            if (this.emulator.localWasm) this.run();
+            else this.updateProgram();
         }
     }
 
@@ -370,7 +380,7 @@ export class OwletEditor {
 
         if (example.link) newElem.click(() => (window.location.href = example.link));
 
-        newElem.find(".thumb").attr("src", example.thumb);
+        newElem.find(".thumb").attr("data-src", example.thumb);
         newElem.find(".name").text(example.name);
         newElem.find(".description").text(example.description);
         if (example.basic)
@@ -388,6 +398,24 @@ export class OwletEditor {
         // Turn invisible characters into equivalent visible ones.
         const basic = owletText(state.program).replace(/[\u201c\u201d]/g, '"'); // BBCMicrobot normalises smartquotes like this.
         this.setProgram(basic);
+        if (this.emulator.localWasm) {
+            if (state.mode > 1) {
+                try {
+                    if (state.model && state.model !== "B")
+                        throw new Error("Only legacy Model B snapshots are supported");
+                    const info = await this.emulator.snapshotInfo(state.state);
+                    this.setMachine(info.profile);
+                    this.selectView("screen", false);
+                    await this.emulator.restoreSnapshot(state.state, info);
+                } catch (error) {
+                    this.emulator.report(error);
+                }
+            } else {
+                this.setMachine(choiceOf(state));
+                await this.run();
+            }
+            return;
+        }
         this.selectView("screen");
 
         if (state.mode > 1) {
@@ -431,11 +459,6 @@ export class OwletEditor {
         const {machine, gxr} = Choices[choice];
         const changed = this.emulator.setMachine(machine, gxr);
         $("#machine").val(choice);
-        // The snapshot beebjit sends is of a Model B, with or without the GXR.
-        const sendable = machine === DefaultMachine;
-        $("#rocket")
-            .prop("disabled", !sendable)
-            .attr("title", sendable ? "send to beebjit" : "bbcmicrobot snapshots are of a Model B");
         this.useDialect(dialectFor(this.emulator.model, this.emulator.useGxr));
         this.updateWarnings();
         this.showSyntaxMarkers();
@@ -444,6 +467,10 @@ export class OwletEditor {
     }
 
     async chooseMachine(choice) {
+        if (this.emulator.localWasm) {
+            this.setMachine(choice);
+            return this.run();
+        }
         const $machine = $("#machine").prop("disabled", true);
         const previous = this.choice;
         try {
@@ -460,6 +487,10 @@ export class OwletEditor {
     }
 
     run() {
+        if (this.emulator.localWasm) {
+            this.selectView("screen", false);
+            return this.updateProgram();
+        }
         this.updateProgram();
         this.emulator.pause();
         this.selectView("screen");
@@ -501,9 +532,16 @@ export class OwletEditor {
     updateProgram() {
         const tokenised = this.tryGetTokenisedText();
         const markers = [];
+        let result;
         if (tokenised) {
-            this.emulator.runProgram(tokenised);
+            result = this.emulator.runProgram(tokenised);
         } else {
+            if (this.emulator.localWasm) {
+                void this.emulator.pause();
+                this.emulator.report(
+                    new Error("Unable to tokenise BASIC; check the marked lines."),
+                );
+            }
             // Try and find the lines that we couldn't tokenise.
             const numLines = this.editor.getModel().getLineCount();
             for (let lineNum = 1; lineNum <= numLines; ++lineNum) {
@@ -522,6 +560,7 @@ export class OwletEditor {
             }
         }
         monacoEditor.setModelMarkers(this.editor.getModel(), "updateProgram", markers);
+        return result;
     }
 
     updateStatus(basicText) {
@@ -542,22 +581,31 @@ export class OwletEditor {
         );
     }
 
-    selectView(selected) {
+    selectView(selected, controlPlayback = true) {
+        if (selected === "examples") {
+            $("#examples .thumb[data-src]").each(function () {
+                $(this).attr("src", $(this).attr("data-src")).removeAttr("data-src");
+            });
+        }
         const $screenButton = $("#screen-button");
-        if (
-            selected !== "screen" ||
-            (selected === "screen" && this.emulator.running && $screenButton.hasClass("selected"))
-        ) {
-            this.emulator.pause();
-        } else {
-            this.emulator.start();
+        if (controlPlayback) {
+            if (
+                selected !== "screen" ||
+                (selected === "screen" &&
+                    this.emulator.running &&
+                    $screenButton.hasClass("selected"))
+            ) {
+                this.emulator.pause();
+            } else {
+                this.emulator.start();
+            }
         }
 
         for (const element of ["screen", "about", "examples", "reference"]) {
             $(`#${element}`).toggle(element === selected);
             $(`#${element}-button`).toggleClass("selected", element === selected);
         }
-        this.basicDebugger.setScreenShown(selected === "screen");
+        this.basicDebugger?.setScreenShown(selected === "screen");
     }
 
     share() {
@@ -565,12 +613,15 @@ export class OwletEditor {
         const copyText = document.getElementById("copyText");
         shareModal.showModal();
         // A link made with the sound on asks for it, though the browser still needs a click to allow it.
-        const sound = this.emulator.sound.isOn ? "?sound" : "";
-        copyText.value = `${location.origin}/${sound}#${this.toStateString(this.getBasicText())}`;
+        const link = new URL(location.pathname, location.origin);
+        if (this.emulator.sound.isOn) link.searchParams.set("sound", "");
+        if (UseJsbeeb) link.searchParams.set("engine", "jsbeeb");
+        link.hash = this.toStateString(this.getBasicText());
+        copyText.value = link.href;
     }
 
     save() {
-        this.saveMemory.open();
+        this.saveMemory?.open();
     }
 
     expandCode() {
@@ -605,7 +656,7 @@ export class OwletEditor {
 
     closeModal() {
         document.getElementById("share").close();
-        this.saveMemory.close();
+        this.saveMemory?.close();
     }
 
     codeToTweet() {
@@ -636,31 +687,39 @@ export class OwletEditor {
                 `Sound is not available: ${this.emulator.sound.failure}${this.emulator.sound.retryable ? ". Click to try again" : ""}`,
             ],
         };
-        const [label, title] = labels[state];
+        const turbo = this.emulator.localWasm && this.emulator.session.pace !== "realtime";
+        const mutedBySpeed = turbo && state === "on";
+        const [label, title] = mutedBySpeed
+            ? [
+                  "Sound muted",
+                  "Sound is enabled but muted at turbo speed. Select Normal to hear it; click to turn sound off.",
+              ]
+            : labels[state];
+        const help =
+            turbo && state === "off"
+                ? "Enable sound for Normal speed (turbo speeds are silent)"
+                : title;
         // The name is the words on the button (and stays when portrait hides them), so "click Sound off" matches it;
         // it says whether sound is on, so aria-pressed would only say it again.
         $sound.attr({
-            "data-state": state,
+            "data-state": mutedBySpeed ? "turbo-muted" : state,
             "aria-label": label,
-            title,
+            title: help,
         });
         $("#sound-label").text(label);
     }
 
-    async rocket() {
-        // The snapshot beebjit loads is of a Model B, whatever machine is running.
-        if (this.emulator.machine !== DefaultMachine) return;
-        this.updateProgram();
-        const $rocket = $("#rocket");
-        $rocket.addClass("backgroundAnimated");
-        const program = await this.tokeniser.tokenise(this.getBasicText());
-        await this.emulator.beebjit(program);
-        $rocket.removeClass("backgroundAnimated");
-    }
-
     async downloadDisc() {
         const program = await this.tokeniser.tokenise(this.getBasicText());
-        downloadBlob(new Blob([discImage(program, this.emulator.beeb)]), "owletExport.ssd");
+        try {
+            if (this.emulator.localWasm && this.emulator.rebuilding)
+                throw new Error("Wait for the emulator to finish preparing BASIC before exporting");
+            const bytes = discImage(program, this.emulator.inspection ?? this.emulator.beeb);
+            downloadBlob(new Blob([bytes]), "owletExport.ssd");
+        } catch (error) {
+            if (this.emulator.localWasm) this.emulator.report(error);
+            else throw error;
+        }
 
         function downloadBlob(blob, name) {
             const blobUrl = window.URL.createObjectURL(blob);
@@ -683,7 +742,19 @@ export class OwletEditor {
     async openCassette() {
         let tokenized = await this.tokeniser.tokenise(this.getBasicText());
 
-        let uef = btoa(String.fromCharCode.apply(null, tapeImage(tokenized, this.emulator.beeb)));
+        let bytes;
+        try {
+            if (this.emulator.localWasm && this.emulator.rebuilding)
+                throw new Error("Wait for the emulator to finish preparing BASIC before exporting");
+            bytes = tapeImage(tokenized, this.emulator.inspection ?? this.emulator.beeb);
+        } catch (error) {
+            if (this.emulator.localWasm) {
+                this.emulator.report(error);
+                return;
+            }
+            throw error;
+        }
+        let uef = btoa(String.fromCharCode.apply(null, bytes));
         uef = uef.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); // make URL safe base64
 
         window.open(`https://bbcmic.ro/tape/index.html?DATA=${uef}`, "_new");
@@ -743,10 +814,9 @@ export class OwletEditor {
                 );
                 this.closeModal();
             },
-            rocket: () => this.rocket(),
             sound: () => this.toggleSound(),
-            debug: () => this.basicDebugger.toggle(),
-            beam: () => this.basicDebugger.toggleBeam(),
+            debug: () => this.basicDebugger?.toggle(),
+            beam: () => this.basicDebugger?.toggleBeam(),
             copy: () => {
                 this.copy();
                 this.closeModal();
@@ -768,10 +838,17 @@ export class OwletEditor {
                 */
                 this.closeModal();
             },
-            copyMem: () => this.saveMemory.copy(),
+            copyMem: () => this.saveMemory?.copy(),
             closeModal: () => this.closeModal(),
         };
-        $("button[data-action]").click(e => actions[e.target.dataset.action]());
+        $("button[data-action]").click(e => actions[e.currentTarget.dataset.action]());
+        $("#wasm-pace").change(async e => {
+            if (!this.emulator.localWasm) return;
+            const changing = this.emulator.setPace(e.target.value);
+            this.showSound(this.emulator.sound.state);
+            await changing;
+            this.showSound(this.emulator.sound.state);
+        });
         const $machine = $("#machine");
         for (const choice of Object.keys(Choices))
             $("<option>").val(choice).text(labelOf(choice)).appendTo($machine);
@@ -779,6 +856,6 @@ export class OwletEditor {
 
         createVduReference($("#reference")[0]);
 
-        this.setState(initialState);
+        await this.setState(initialState);
     }
 }

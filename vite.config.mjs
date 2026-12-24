@@ -1,14 +1,8 @@
 import {defineConfig} from "vite";
-import {resolve} from "path";
-import {fileURLToPath} from "url";
 import {execFileSync} from "child_process";
 import {viteStaticCopy} from "vite-plugin-static-copy";
 import yaml from "@rollup/plugin-yaml";
 import {nodePolyfills} from "vite-plugin-node-polyfills";
-import {createHtmlPlugin} from "vite-plugin-html";
-
-// Get the directory name equivalent in ESM
-const __dirname = fileURLToPath(new URL(".", import.meta.url));
 
 // CI sets GITHUB_SHA; elsewhere ask git, and carry on without a sha if that fails (e.g. a tarball).
 // Only builds carry a sha: a dev server serves uncommitted work, so it says so.
@@ -25,6 +19,7 @@ function gitSha() {
 }
 
 export default defineConfig(({command}) => ({
+    base: "./",
     define: {
         "import.meta.env.OWLET_GIT_SHA": JSON.stringify(command === "build" ? gitSha() : ""),
         "import.meta.env.OWLET_BUILD_DATE": JSON.stringify(new Date().toISOString().slice(0, 10)),
@@ -32,16 +27,6 @@ export default defineConfig(({command}) => ({
     plugins: [
         nodePolyfills(),
         yaml(),
-        createHtmlPlugin({
-            inject: {
-                data: {
-                    injectAnalytics: true,
-                    analytics: {
-                        path: resolve(__dirname, "src/analytics.html"),
-                    },
-                },
-            },
-        }),
         viteStaticCopy({
             targets: [
                 {
@@ -64,7 +49,7 @@ export default defineConfig(({command}) => ({
     build: {
         outDir: "dist",
         minify: true,
-        sourcemap: true,
+        sourcemap: process.env.OWLET_SOURCE_MAPS === "1",
         chunkSizeWarningLimit: 5000,
         rollupOptions: {
             external: ["electron"],

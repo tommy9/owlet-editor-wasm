@@ -1,7 +1,6 @@
 // The Save memory dialog: copies a range of the emulator's memory to the clipboard as text for a program line,
 // showing first the bytes and the text it would copy, with the bytes a program line cannot hold picked out.
 import {BasicWatch} from "./basic-watch";
-import {ExpressionError} from "./memory-expression";
 import {
     basicNames,
     breaksLine,
@@ -86,16 +85,31 @@ export class SaveMemory {
     }
 
     /** Pauses the emulator, so that what is shown is what is copied, until the dialog closes. */
-    open() {
-        if (!this.emulator.beeb || this.isOpen) return;
-        this.modal.showModal();
-        // The Cancel button's autofocus is where a touch screen stays, so its keyboard does not rise over the dialog.
-        if (matchMedia(FinePointer).matches) this.first.focus();
-        this.isOpen = true;
+    get machine() {
+        return this.emulator.inspection ?? this.emulator.beeb;
+    }
+
+    async open() {
+        if (!this.machine || this.isOpen || this.opening || this.emulator.rebuilding) return;
+        this.opening = true;
+        const machine = this.machine;
         this.resume = this.emulator.running;
-        this.emulator.pause();
-        this.listViews();
-        this.refresh();
+        try {
+            const paused = await this.emulator.pause();
+            if (paused === false || machine !== this.machine || this.emulator.running) return;
+            this.openedMachine = machine;
+            this.isOpen = true;
+            this.modal.showModal();
+            // The Cancel button's autofocus is where a touch screen stays.
+            if (matchMedia(FinePointer).matches) this.first.focus();
+            this.listViews();
+            this.refresh();
+        } catch (error) {
+            if (this.isOpen) this.close();
+            this.emulator.report?.(error);
+        } finally {
+            this.opening = false;
+        }
     }
 
     close() {
@@ -105,32 +119,41 @@ export class SaveMemory {
     closed() {
         if (!this.isOpen) return;
         this.isOpen = false;
-        if (this.resume) this.emulator.start();
+        this.range = null;
+        this.cachedBytes = null;
+        if (this.resume && this.openedMachine === this.machine && !this.emulator.rebuilding)
+            this.emulator.start();
+        this.openedMachine = null;
     }
 
     /** Offers the machine's views, keeping the one chosen where this machine has it. */
     listViews() {
         const chosen = this.view.value;
-        const views = memoryViews(this.emulator.beeb);
+        const views = memoryViews(this.openedMachine);
         this.view.replaceChildren(...views.map(({view, label}) => new Option(label, view)));
         this.view.value = views.some(({view}) => view === chosen) ? chosen : ProgramView;
     }
 
     refresh() {
-        const {beeb} = this.emulator;
+        if (!this.isOpen || this.openedMachine !== this.machine) return;
+        const beeb = this.openedMachine;
         const {peek} = beeb.memory;
-        const names = this.watch.currentLanguage(beeb).basic ? basicNames(peek) : noNames;
         const given = {
             first: this.first.value,
             second: this.second.value,
             byLength: this.mode.value === "length",
         };
+        let bytes;
+        this.range = null;
+        this.cachedBytes = null;
         try {
+            const names = this.watch.currentLanguage(beeb).basic ? basicNames(peek) : noNames;
             this.range = resolveRange(given, {names, peek});
+            bytes = readRange(beeb, this.view.value, this.range);
+            this.cachedBytes = bytes;
         } catch (e) {
-            if (!(e instanceof ExpressionError)) throw e;
             this.range = null;
-            this.showSummary(e.message, "error");
+            this.showSummary(e.message || String(e), "error");
         }
         this.copyButton.disabled = !this.range;
         this.shadowNote.hidden =
@@ -143,7 +166,6 @@ export class SaveMemory {
         }
         const {start, end} = this.range;
         const shown = {start, end: Math.min(end, start + PreviewMostBytes - 1)};
-        const bytes = readRange(beeb, this.view.value, this.range);
         const problems = [];
         bytes.forEach((byte, i) => {
             if (breaksLine(byte)) problems.push(start + i);
@@ -214,8 +236,8 @@ export class SaveMemory {
     }
 
     async copy() {
-        if (!this.range) return;
-        const text = clipboardText(readRange(this.emulator.beeb, this.view.value, this.range));
+        if (!this.range || !this.cachedBytes || this.openedMachine !== this.machine) return;
+        const text = clipboardText(this.cachedBytes);
         try {
             await toClipboard(text);
             this.close();

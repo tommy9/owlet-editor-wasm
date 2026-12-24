@@ -13,7 +13,7 @@ export const openRunning = async (page, baseURL, program) => {
         route => route.abort(),
     );
     await page.goto(
-        `/#${encodeURIComponent(JSON.stringify({v: 1, program: `B%=${Started}\n${program}`}))}`,
+        `/?engine=jsbeeb#${encodeURIComponent(JSON.stringify({v: 1, program: `B%=${Started}\n${program}`}))}`,
     );
     await expect.poll(() => peek(page, ResidentB)).toBe(Started);
 };

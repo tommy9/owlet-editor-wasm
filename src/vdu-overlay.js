@@ -270,7 +270,8 @@ export class VduOverlay {
         if (on === this.on) return;
         this.on = on;
         this.forget();
-        this.emulator.onPaint = on ? painted => this.read(painted) : null;
+        if (!this.emulator.localWasm)
+            this.emulator.onPaint = on ? painted => this.read(painted) : null;
         if (on) this.update();
         else this.hide();
     }
@@ -291,6 +292,13 @@ export class VduOverlay {
     /** Draws the marks again if the machine, the picture or the screen's place has changed; a cheap check otherwise. */
     update() {
         if (!this.on) return;
+        if (this.emulator.localWasm) {
+            const {inspection, rebuilding, beeb} = this.emulator;
+            if (!inspection || rebuilding || beeb?.state === "faulted") return this.hide();
+            this.showLegend(readVduState(inspection.memory.peek), null);
+            this.legend.hidden = false;
+            return;
+        }
         const {beeb, rebuilding, painted: picture} = this.emulator;
         // A machine that has just been replaced shows the last one's picture until it paints its own.
         if (!beeb || rebuilding || picture?.beeb !== beeb) {
@@ -342,9 +350,10 @@ export class VduOverlay {
             }
             item.classList.toggle("debug-vdu-long", text.length > LegendEntryChars);
         });
-        this.note.textContent = crtcMatchesMode(state, area)
-            ? ""
-            : `The video chip is not set up for MODE ${state.mode}, so the marks may not line up with the picture.`;
+        this.note.textContent =
+            !area || crtcMatchesMode(state, area)
+                ? ""
+                : `The video chip is not set up for MODE ${state.mode}, so the marks may not line up with the picture.`;
     }
 
     place({left, top, width, height}, ratio) {

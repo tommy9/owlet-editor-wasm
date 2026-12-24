@@ -176,7 +176,8 @@ button:active {
   background-color: var(--color-highlight);
 }
 
-#machine {
+#machine,
+#wasm-pace {
   height: 100%;
   margin-right: 4px;
   color: var(--color-button-text);
@@ -186,6 +187,11 @@ button:active {
 
 canvas.screen {
   border: none;
+}
+
+.wasm-emulator canvas.screen {
+  display: block;
+  margin-inline: auto;
 }
 
 // Laid over the screen by VduOverlay, which gives it the screen's place and size.
@@ -236,6 +242,10 @@ canvas.screen-overlay {
 
   &[data-state="on"] {
     background-color: var(--color-highlight);
+  }
+
+  &[data-state="turbo-muted"] {
+    background-color: var(--color-unavailable);
   }
 
   &[data-state="unavailable"] {
@@ -345,6 +355,10 @@ canvas.screen-overlay {
     height: auto;
     margin: 0;
     padding: 2px 8px;
+
+    &[hidden] {
+      display: none;
+    }
   }
 
   .debug-vdu {
@@ -392,6 +406,12 @@ canvas.screen-overlay {
     &:empty {
       display: none;
     }
+  }
+
+  .debug-capability {
+    font-size: 0.85em;
+    color: var(--color-status);
+    margin-bottom: 5px;
   }
 
   .debug-status {
@@ -535,9 +555,22 @@ canvas.screen-overlay {
   }
 }
 
+#engine-label {
+  font-size: 0.8em;
+  white-space: nowrap;
+  margin: 0 4px;
+}
 #emu_status {
-  padding-left: 16px;
-  justify-content: right;
+  padding-left: 8px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 850px) {
+  #engine-label {
+    display: none;
+  }
 }
 
 .template {
