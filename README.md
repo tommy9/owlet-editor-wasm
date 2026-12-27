@@ -314,3 +314,17 @@ and results.
 ### Publishing the WASM fork
 
 GitHub Actions builds the `wasm` branch on pushes and pull requests. For the first deployment, enable Actions on the fork and select **GitHub Actions** in Settings → Pages. Dispatch **Owlet WASM CI and Pages** on `wasm` with `deploy_pages` selected. Only the reviewed `dist/` output is uploaded; no node_modules, local fixtures, or build cache is published. Each build uses the repository's exact source commit, and the pinned emulator's source reference and licences are available in the About panel. For local source maps use `OWLET_SOURCE_MAPS=1 npm run build`.
+
+### Updating the BeebJIT release
+
+The BeebJIT release workflow dispatches **Owlet WASM CI and Pages** on
+`wasm` with `beebjit_version` and `deploy_pages`. See the
+[release instructions](https://github.com/tommy9/beebjit-wasm/blob/emscripten/RELEASING.md)
+for one-time setup. A successful run commits the two tested npm files
+to `wasm` before deploying. Pull that commit before making local changes.
+
+To retry or test manually, enter the published version without a v prefix.
+Leave deployment unchecked for a test without committing or deploying.
+Leave the version blank to use the dependency already in the lockfile.
+If the branch advanced during testing, start a fresh run from the latest
+`wasm` commit. The workflow never force-pushes.

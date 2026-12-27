@@ -6,6 +6,10 @@ on:
     branches: [wasm]
   workflow_dispatch:
     inputs:
+      beebjit_version:
+        description: "Optional BeebJIT release (X.Y.Z). Deploy also commits the tested dependency."
+        type: string
+        default: ''
       deploy_pages:
         description: Deploy the tested static editor to GitHub Pages
         type: boolean
@@ -14,8 +18,15 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.event_name == 'workflow_dispatch' && 'owlet-manual' || github.run_id }}
+  cancel-in-progress: false
+
 jobs:
   build-and-test:
+    outputs:
+      integrity: ${{ steps.pin.outputs.integrity }}
+      manifests: ${{ steps.pin.outputs.manifests }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -26,8 +37,25 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
+      - name: Pin requested emulator release
+        id: pin
+        if: github.event_name == 'workflow_dispatch' && inputs.beebjit_version != ''
+        env:
+          VERSION: ${{ inputs.beebjit_version }}
+        run: |
+          test "$GITHUB_REF" = refs/heads/wasm
+          digest=$(node tools/pin-beebjit.mjs "$VERSION")
+          echo "integrity=$digest" >> "$GITHUB_OUTPUT"
+          echo "manifests=$(cat package.json package-lock.json | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - name: Install locked dependencies
         run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Check installed release identity
+        if: github.event_name == 'workflow_dispatch' && inputs.beebjit_version != ''
+        env:
+          VERSION: ${{ inputs.beebjit_version }}
+        run: |
+          jq -e --arg v "$VERSION" '.version == $v and .romsIncluded == true' node_modules/beebjit-wasm/SOURCE.json
+          jq -e --arg v "$VERSION" '.name == "beebjit-wasm" and .version == $v' node_modules/beebjit-wasm/package.json
       - name: Build static editor
         run: npm run build
       - name: WASM integration regression tests
@@ -59,9 +87,41 @@ jobs:
           path: test-results/
           if-no-files-found: ignore
 
-  deploy:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/wasm' && inputs.deploy_pages
+  commit-pin:
     needs: build-and-test
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/wasm' && inputs.deploy_pages && inputs.beebjit_version != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Commit only the tested package files
+        env:
+          VERSION: ${{ inputs.beebjit_version }}
+          INTEGRITY: ${{ needs.build-and-test.outputs.integrity }}
+          MANIFESTS: ${{ needs.build-and-test.outputs.manifests }}
+        run: |
+          test -n "$INTEGRITY"
+          node tools/pin-beebjit.mjs "$VERSION" "$INTEGRITY"
+          test "$(cat package.json package-lock.json | sha256sum | cut -d' ' -f1)" = "$MANIFESTS"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add package.json package-lock.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Update BeebJIT WASM to v$VERSION"
+          fi
+          git push origin HEAD:refs/heads/wasm
+
+  deploy:
+    if: >-
+      always() && !cancelled() && needs.build-and-test.result == 'success' &&
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/wasm' &&
+      inputs.deploy_pages && (inputs.beebjit_version == '' || needs.commit-pin.result == 'success')
+    needs: [build-and-test, commit-pin]
     runs-on: ubuntu-latest
     permissions:
       contents: read
