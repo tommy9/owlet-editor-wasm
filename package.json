@@ -28,7 +28,7 @@
   },
   "dependencies": {
     "base2048": "^3.0.0",
-    "beebjit-wasm": "https://github.com/tommy9/beebjit-wasm/releases/download/v0.1.0/beebjit-wasm-0.1.0-with-roms.tgz",
+    "beebjit-wasm": "https://github.com/tommy9/beebjit-wasm/releases/download/v0.1.1/beebjit-wasm-0.1.1-with-roms.tgz",
     "jquery": "^4.1.0",
     "jsbeeb": "3.4.0",
     "monaco-editor": "^0.58.0",
